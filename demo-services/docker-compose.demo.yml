@@ -1,0 +1,43 @@
+version: '3.9'
+
+services:
+  order-service:
+    build:
+      context: ./order-service
+    container_name: replay-order-service
+    ports:
+      - "4001:4001"
+    environment:
+      - PORT=4001
+      - SERVICE_NAME=order-service
+      - INVENTORY_SERVICE_URL=http://inventory-service:4002
+      - PAYMENT_SERVICE_URL=http://payment-service:4003
+      - REPLAY_INGEST_URL=${REPLAY_INGEST_URL:-http://host.docker.internal:5000/v1/traces}
+    depends_on:
+      - inventory-service
+      - payment-service
+    restart: unless-stopped
+
+  inventory-service:
+    build:
+      context: ./inventory-service
+    container_name: replay-inventory-service
+    ports:
+      - "4002:4002"
+    environment:
+      - PORT=4002
+      - SERVICE_NAME=inventory-service
+      - REPLAY_INGEST_URL=${REPLAY_INGEST_URL:-http://host.docker.internal:5000/v1/traces}
+    restart: unless-stopped
+
+  payment-service:
+    build:
+      context: ./payment-service
+    container_name: replay-payment-service
+    ports:
+      - "4003:4003"
+    environment:
+      - PORT=4003
+      - SERVICE_NAME=payment-service
+      - REPLAY_INGEST_URL=${REPLAY_INGEST_URL:-http://host.docker.internal:5000/v1/traces}
+    restart: unless-stopped

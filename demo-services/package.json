@@ -1,0 +1,10 @@
+{
+  "name": "replay-demo-services",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Simulated e-commerce microservices for Project Replay",
+  "scripts": {
+    "install:all": "npm --prefix order-service install && npm --prefix inventory-service install && npm --prefix payment-service install",
+    "build:all": "npm --prefix order-service run build && npm --prefix inventory-service run build && npm --prefix payment-service run build"
+  }
+}
