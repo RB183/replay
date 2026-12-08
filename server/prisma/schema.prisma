@@ -1,0 +1,51 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Trace {
+  id              String   @id
+  rootEndpoint    String
+  status          Int
+  totalDurationMs Int
+  startedAt       BigInt
+  createdAt       DateTime @default(now())
+
+  spans Span[]
+  logs  Log[]
+
+  @@index([startedAt(sort: Desc)])
+}
+
+model Span {
+  id           String  @id
+  traceId      String
+  parentSpanId String?
+  service      String
+  operation    String
+  startTime    BigInt
+  durationMs   Int
+  status       Int
+  error        String?
+
+  trace Trace @relation(fields: [traceId], references: [id], onDelete: Cascade)
+
+  @@index([traceId, startTime])
+}
+
+model Log {
+  id        Int      @id @default(autoincrement())
+  traceId   String
+  service   String
+  level     String
+  message   String
+  timestamp DateTime
+
+  trace Trace @relation(fields: [traceId], references: [id], onDelete: Cascade)
+
+  @@index([traceId, timestamp])
+}
