@@ -1,4 +1,4 @@
-import type { SpanNode, TraceSummary } from './api';
+import { isDemoDataCleared, type SpanNode, type TraceSummary } from './api';
 import { buildSeededDemoTraces } from './metrics';
 
 export type HealthStatus = 'Healthy' | 'Degraded';
@@ -73,16 +73,18 @@ export function computeServicesTopology(
   traces: TraceSummary[],
   options: {
     source: 'api' | 'demo';
+    errorRateThresholdPct?: number;
     nowMs?: number;
   }
 ): ServicesTopologyResult {
   const nowMs = options.nowMs ?? Date.now();
+  const errorThreshold = options.errorRateThresholdPct ?? 5;
   const windowMinutes = 15;
   const windowCutoff = nowMs - windowMinutes * 60_000;
   const fiveMinCutoff = nowMs - 5 * 60_000;
 
   const combinedTraces =
-    options.source === 'demo'
+    options.source === 'demo' && !isDemoDataCleared()
       ? [...traces, ...buildSeededDemoTraces(nowMs)]
       : traces;
 
@@ -201,7 +203,7 @@ export function computeServicesTopology(
         name,
         role: meta.role,
         port: meta.port,
-        status: errorRatePct > 5 ? 'Degraded' : 'Healthy',
+        status: errorRatePct > errorThreshold ? 'Degraded' : 'Healthy',
         totalRequests: total,
         errorCount: bucket.errorCount,
         requestsPerMin,
@@ -232,7 +234,7 @@ export function computeServicesTopology(
         id,
         source: edge.source,
         target: edge.target,
-        status: errorRatePct > 5 ? 'Degraded' : 'Healthy',
+        status: errorRatePct > errorThreshold ? 'Degraded' : 'Healthy',
         totalCalls: total,
         errorCount: edge.errorCount,
         requestsPerMin,

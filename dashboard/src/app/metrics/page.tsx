@@ -18,6 +18,12 @@ import {
   type ServiceFilterOption,
   type TimeRangeOption,
 } from '@/lib/metrics';
+import {
+  DEFAULT_SETTINGS,
+  loadSettings,
+  SETTINGS_CHANGED_EVENT,
+  type ReplaySettings,
+} from '@/lib/settings';
 
 const METRICS_PREFS_KEY = 'project_replay_metrics_prefs_v1';
 
@@ -29,6 +35,14 @@ export default function MetricsPage() {
   const [serviceFilter, setServiceFilter] = useState<ServiceFilterOption>('all');
   const [liveMode, setLiveMode] = useState<boolean>(true);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [settings, setSettings] = useState<ReplaySettings>(DEFAULT_SETTINGS);
+
+  useEffect(() => {
+    const sync = () => setSettings(loadSettings());
+    sync();
+    window.addEventListener(SETTINGS_CHANGED_EVENT, sync);
+    return () => window.removeEventListener(SETTINGS_CHANGED_EVENT, sync);
+  }, []);
 
   // Restore user filter preferences across tab switches
   useEffect(() => {
@@ -83,12 +97,12 @@ export default function MetricsPage() {
   }, [loadMetrics]);
 
   useEffect(() => {
-    if (!liveMode) return;
+    if (!liveMode || settings.refreshIntervalSec === 0) return;
     const interval = setInterval(() => {
       loadMetrics();
-    }, 5000);
+    }, settings.refreshIntervalSec * 1000);
     return () => clearInterval(interval);
-  }, [liveMode, loadMetrics]);
+  }, [liveMode, settings.refreshIntervalSec, loadMetrics]);
 
   const { kpis, series } = useMemo(
     () =>
@@ -101,7 +115,12 @@ export default function MetricsPage() {
     [traces, dataSource, timeRange, serviceFilter, nowMs]
   );
 
-  const isErrorRateHigh = kpis.errorRatePct > 5;
+  const isErrorRateHigh = kpis.errorRatePct > settings.errorRateThresholdPct;
+  const isP99High = kpis.p99Ms >= settings.latencyWarningMs;
+  const liveLabel =
+    settings.refreshIntervalSec === 0
+      ? 'Paused'
+      : `Live ${settings.refreshIntervalSec}s`;
 
   return (
     <AppShell
@@ -192,8 +211,8 @@ export default function MetricsPage() {
               }`}
               title="Toggle 5-second auto-refresh"
             >
-              <Radio className={`h-3.5 w-3.5 ${liveMode ? 'animate-pulse' : ''}`} />
-              Live 5s
+              <Radio className={`h-3.5 w-3.5 ${liveMode && settings.refreshIntervalSec > 0 ? 'animate-pulse' : ''}`} />
+              {liveLabel}
             </button>
 
             <button
@@ -257,7 +276,9 @@ export default function MetricsPage() {
             <div className="mt-1 text-[11px] text-slate-400">
               {kpis.errorCount} failed (5xx) •{' '}
               <span className={isErrorRateHigh ? 'text-red-300' : 'text-slate-400'}>
-                {isErrorRateHigh ? 'Above 5% SLA threshold' : 'Within 5% SLA'}
+                {isErrorRateHigh
+                  ? `Above ${settings.errorRateThresholdPct}% SLA threshold`
+                  : `Within ${settings.errorRateThresholdPct}% SLA`}
               </span>
             </div>
           </div>
@@ -287,21 +308,21 @@ export default function MetricsPage() {
               </span>
               <Gauge
                 className={`h-4 w-4 ${
-                  kpis.p99Ms >= 1000 ? 'text-red-400' : 'text-amber-400'
+                  isP99High ? 'text-red-400' : 'text-amber-400'
                 }`}
               />
             </div>
             <div
               className={`mt-2 font-mono text-2xl font-bold ${
-                kpis.p99Ms >= 1000 ? 'text-red-400' : 'text-amber-300'
+                isP99High ? 'text-red-400' : 'text-amber-300'
               }`}
             >
               {kpis.p99Ms.toLocaleString()}
               <span className="ml-1 text-xs font-normal text-slate-400">ms</span>
             </div>
             <div className="mt-1 text-[11px] text-slate-400">
-              {kpis.p99Ms >= 1000
-                ? 'Tail latency spike detected (1500ms+)'
+              {isP99High
+                ? `Tail latency above ${settings.latencyWarningMs}ms threshold`
                 : 'Healthy tail latency'}
             </div>
           </div>
@@ -313,7 +334,11 @@ export default function MetricsPage() {
             Computing RED metrics...
           </div>
         ) : (
-          <MetricsCharts series={series} timeRange={timeRange} />
+          <MetricsCharts
+            series={series}
+            timeRange={timeRange}
+            errorThresholdPct={settings.errorRateThresholdPct}
+          />
         )}
       </div>
     </AppShell>

@@ -13,6 +13,12 @@ import {
 } from 'lucide-react';
 import { AppShell } from '@/components/AppShell';
 import { getLogs, type CorrelatedLogRecord } from '@/lib/api';
+import {
+  DEFAULT_SETTINGS,
+  loadSettings,
+  SETTINGS_CHANGED_EVENT,
+  type ReplaySettings,
+} from '@/lib/settings';
 
 const LOGS_PREFS_KEY = 'project_replay_logs_prefs_v1';
 
@@ -55,6 +61,14 @@ export default function LogsPage() {
   const [levelFilter, setLevelFilter] = useState<LevelFilter>('ALL');
   const [serviceFilter, setServiceFilter] = useState<string>('all');
   const [liveMode, setLiveMode] = useState<boolean>(true);
+  const [settings, setSettings] = useState<ReplaySettings>(DEFAULT_SETTINGS);
+
+  useEffect(() => {
+    const sync = () => setSettings(loadSettings());
+    sync();
+    window.addEventListener(SETTINGS_CHANGED_EVENT, sync);
+    return () => window.removeEventListener(SETTINGS_CHANGED_EVENT, sync);
+  }, []);
 
   useEffect(() => {
     try {
@@ -113,12 +127,17 @@ export default function LogsPage() {
   }, [loadLogs]);
 
   useEffect(() => {
-    if (!liveMode) return;
+    if (!liveMode || settings.refreshIntervalSec === 0) return;
     const interval = setInterval(() => {
       loadLogs();
-    }, 5000);
+    }, settings.refreshIntervalSec * 1000);
     return () => clearInterval(interval);
-  }, [liveMode, loadLogs]);
+  }, [liveMode, settings.refreshIntervalSec, loadLogs]);
+
+  const liveLabel =
+    settings.refreshIntervalSec === 0
+      ? 'Paused'
+      : `Live ${settings.refreshIntervalSec}s`;
 
   useEffect(() => {
     if (liveMode && !loading) {
@@ -264,8 +283,8 @@ export default function LogsPage() {
               }`}
               title="Auto-refresh every 5s and auto-scroll to newest logs"
             >
-              <Radio className={`h-3.5 w-3.5 ${liveMode ? 'animate-pulse' : ''}`} />
-              Live
+              <Radio className={`h-3.5 w-3.5 ${liveMode && settings.refreshIntervalSec > 0 ? 'animate-pulse' : ''}`} />
+              {liveLabel}
             </button>
 
             <button

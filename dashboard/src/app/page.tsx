@@ -15,6 +15,12 @@ import {
 import { AppShell } from '@/components/AppShell';
 import { StatusBadge } from '@/components/StatusBadge';
 import { getTraces, type TraceSummary } from '@/lib/api';
+import {
+  DEFAULT_SETTINGS,
+  loadSettings,
+  SETTINGS_CHANGED_EVENT,
+  type ReplaySettings,
+} from '@/lib/settings';
 
 function formatRelativeTime(isoString: string): string {
   const date = new Date(isoString);
@@ -42,6 +48,14 @@ export default function TraceExplorerPage() {
   const [minDuration, setMinDuration] = useState<number>(0);
   const [liveMode, setLiveMode] = useState<boolean>(true);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [settings, setSettings] = useState<ReplaySettings>(DEFAULT_SETTINGS);
+
+  useEffect(() => {
+    const sync = () => setSettings(loadSettings());
+    sync();
+    window.addEventListener(SETTINGS_CHANGED_EVENT, sync);
+    return () => window.removeEventListener(SETTINGS_CHANGED_EVENT, sync);
+  }, []);
 
   useEffect(() => {
     try {
@@ -110,12 +124,17 @@ export default function TraceExplorerPage() {
   }, [loadTraces]);
 
   useEffect(() => {
-    if (!liveMode) return;
+    if (!liveMode || settings.refreshIntervalSec === 0) return;
     const interval = setInterval(() => {
       loadTraces();
-    }, 5000);
+    }, settings.refreshIntervalSec * 1000);
     return () => clearInterval(interval);
-  }, [liveMode, loadTraces]);
+  }, [liveMode, settings.refreshIntervalSec, loadTraces]);
+
+  const liveLabel =
+    settings.refreshIntervalSec === 0
+      ? 'Paused'
+      : `Live ${settings.refreshIntervalSec}s`;
 
   const stats = useMemo(() => {
     const total = traces.length;
@@ -286,8 +305,8 @@ export default function TraceExplorerPage() {
               }`}
               title="Toggle 5-second auto-refresh"
             >
-              <Radio className={`h-3.5 w-3.5 ${liveMode ? 'animate-pulse' : ''}`} />
-              Live 5s
+              <Radio className={`h-3.5 w-3.5 ${liveMode && settings.refreshIntervalSec > 0 ? 'animate-pulse' : ''}`} />
+              {liveLabel}
             </button>
 
             {/* Manual Refresh */}
@@ -395,7 +414,7 @@ export default function TraceExplorerPage() {
                         <td className="whitespace-nowrap px-5 py-4">
                           <span
                             className={`inline-flex items-center gap-1.5 font-mono text-xs font-bold ${
-                              isError || trace.totalDurationMs >= 1000
+                              isError || trace.totalDurationMs >= settings.latencyWarningMs
                                 ? 'text-red-400'
                                 : 'text-slate-100'
                             }`}

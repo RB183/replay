@@ -7,6 +7,7 @@ import type { ServiceEdgeMetric, ServiceHealthMetric } from '@/lib/services';
 interface ServiceDependencyGraphProps {
   services: ServiceHealthMetric[];
   edges: ServiceEdgeMetric[];
+  errorThresholdPct?: number;
   onSelectService: (serviceName: string) => void;
 }
 
@@ -36,6 +37,7 @@ const EDGE_LABELS: Record<string, string> = {
 export function ServiceDependencyGraph({
   services,
   edges,
+  errorThresholdPct = 5,
   onSelectService,
 }: ServiceDependencyGraphProps) {
   const [hovered, setHovered] = useState<HoveredItem>(null);
@@ -81,7 +83,7 @@ export function ServiceDependencyGraph({
           </span>
           <span className="flex items-center gap-1.5 text-red-300">
             <span className="h-0.5 w-4 border-t-2 border-dashed border-red-400" />
-            Degraded (&gt;5% Errors)
+            Degraded (&gt;{errorThresholdPct}% Errors)
           </span>
         </div>
       </div>
@@ -402,7 +404,7 @@ export function ServiceDependencyGraph({
                   <span className="text-slate-400">Error Rate</span>
                   <span
                     className={`font-mono font-bold ${
-                      hovered.data.errorRatePct > 5
+                      hovered.data.errorRatePct > errorThresholdPct
                         ? 'text-red-400'
                         : 'text-emerald-400'
                     }`}
@@ -434,7 +436,7 @@ export function ServiceDependencyGraph({
                   <span className="text-slate-400">Error Rate</span>
                   <span
                     className={`font-mono font-bold ${
-                      hovered.data.errorRatePct > 5
+                      hovered.data.errorRatePct > errorThresholdPct
                         ? 'text-red-400'
                         : 'text-emerald-400'
                     }`}

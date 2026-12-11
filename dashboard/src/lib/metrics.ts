@@ -1,4 +1,4 @@
-import type { SpanNode, TraceSummary } from './api';
+import { isDemoDataCleared, type SpanNode, type TraceSummary } from './api';
 
 export type TimeRangeOption = '15m' | '1h';
 export type ServiceFilterOption =
@@ -234,9 +234,9 @@ export function computeRedMetrics(
   const windowStartMs = currentBucketStart - (bucketCount - 1) * bucketSizeMs;
   const windowEndMs = currentBucketStart + bucketSizeMs;
 
-  // In Demo Mode, merge live/mock traces with realistic historical seed data
+  // In Demo Mode, merge live/mock traces with realistic historical seed data unless cleared
   const combinedTraces =
-    options.source === 'demo'
+    options.source === 'demo' && !isDemoDataCleared()
       ? [...traces, ...buildSeededDemoTraces(nowMs)]
       : traces;
 

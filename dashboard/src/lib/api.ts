@@ -1,3 +1,5 @@
+import { loadSettings } from './settings';
+
 export interface SpanNode {
   spanId: string;
   parentSpanId: string | null;
@@ -55,6 +57,16 @@ const PAYMENT_SERVICE_URL =
   process.env.NEXT_PUBLIC_PAYMENT_SERVICE_URL?.replace(/\/$/, '') || 'http://localhost:4003';
 
 const LOCAL_TRACES_STORAGE_KEY = 'project_replay_demo_traces_v1';
+const DEMO_CLEARED_STORAGE_KEY = 'project_replay_demo_cleared_v1';
+
+export function isDemoDataCleared(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(DEMO_CLEARED_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Exact JSON Contract reference traces (including tr_8f92a3e1bc94 from the UI spec)
@@ -332,8 +344,9 @@ function getLocalStoredTraces(): TraceDetail[] {
 function saveLocalTrace(trace: TraceDetail): void {
   if (typeof window === 'undefined') return;
   try {
+    window.localStorage.removeItem(DEMO_CLEARED_STORAGE_KEY);
     const existing = getLocalStoredTraces().filter((t) => t.traceId !== trace.traceId);
-    const updated = [trace, ...existing].slice(0, 25);
+    const updated = [trace, ...existing].slice(0, 40);
     window.localStorage.setItem(LOCAL_TRACES_STORAGE_KEY, JSON.stringify(updated));
   } catch {
     // Ignore storage quota errors
@@ -342,6 +355,9 @@ function saveLocalTrace(trace: TraceDetail): void {
 
 function getAllFallbackTraces(): TraceDetail[] {
   const local = getLocalStoredTraces();
+  if (isDemoDataCleared()) {
+    return local;
+  }
   const seen = new Set(local.map((t) => t.traceId));
   return [...local, ...MOCK_TRACES.filter((t) => !seen.has(t.traceId))];
 }
@@ -406,6 +422,12 @@ export function applyTraceFilters(
 export async function getTraces(
   filters?: TraceFilters
 ): Promise<{ traces: TraceSummary[]; source: 'api' | 'demo' }> {
+  const settings = loadSettings();
+  if (settings.dataMode === 'demo') {
+    const fallback = applyTraceFilters(getAllFallbackTraces(), filters);
+    return { traces: fallback, source: 'demo' };
+  }
+
   try {
     const params = new URLSearchParams();
     if (filters?.status && filters.status !== 'all') params.set('status', filters.status);
@@ -414,7 +436,8 @@ export async function getTraces(
     if (filters?.search) params.set('search', filters.search);
 
     const qs = params.toString();
-    const url = `${API_BASE_URL}/v1/traces${qs ? `?${qs}` : ''}`;
+    const baseUrl = settings.collectorApiUrl || API_BASE_URL;
+    const url = `${baseUrl}/v1/traces${qs ? `?${qs}` : ''}`;
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 1500);
@@ -445,10 +468,17 @@ export async function getTraces(
 export async function getTraceById(
   id: string
 ): Promise<{ trace: TraceDetail | null; source: 'api' | 'demo' }> {
+  const settings = loadSettings();
+  if (settings.dataMode === 'demo') {
+    const match = getAllFallbackTraces().find((t) => t.traceId === id) ?? null;
+    return { trace: match, source: 'demo' };
+  }
+
   try {
+    const baseUrl = settings.collectorApiUrl || API_BASE_URL;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 1500);
-    const res = await fetch(`${API_BASE_URL}/v1/traces/${encodeURIComponent(id)}`, {
+    const res = await fetch(`${baseUrl}/v1/traces/${encodeURIComponent(id)}`, {
       cache: 'no-store',
       signal: controller.signal,
     });
@@ -491,7 +521,9 @@ export async function triggerDemoCheckout(simulateError: boolean): Promise<{
   let liveServiceReached = false;
 
   try {
-    const res = await fetch(`${ORDER_SERVICE_URL}/checkout`, {
+    const orderUrl =
+      loadSettings().serviceEndpoints['order-service'] || ORDER_SERVICE_URL;
+    const res = await fetch(`${orderUrl}/checkout`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ simulateError }),
@@ -618,10 +650,23 @@ export async function triggerDemoCheckout(simulateError: boolean): Promise<{
 }
 
 export async function checkServicesHealth(): Promise<ServiceHealth[]> {
+  const endpoints = loadSettings().serviceEndpoints;
   const targets = [
-    { name: 'order-service', port: 4001, url: `${ORDER_SERVICE_URL}/health` },
-    { name: 'inventory-service', port: 4002, url: `${INVENTORY_SERVICE_URL}/health` },
-    { name: 'payment-service', port: 4003, url: `${PAYMENT_SERVICE_URL}/health` },
+    {
+      name: 'order-service',
+      port: 4001,
+      url: `${endpoints['order-service'] || ORDER_SERVICE_URL}/health`,
+    },
+    {
+      name: 'inventory-service',
+      port: 4002,
+      url: `${endpoints['inventory-service'] || INVENTORY_SERVICE_URL}/health`,
+    },
+    {
+      name: 'payment-service',
+      port: 4003,
+      url: `${endpoints['payment-service'] || PAYMENT_SERVICE_URL}/health`,
+    },
   ];
 
   return Promise.all(
@@ -692,67 +737,229 @@ export function filterLogs(
 export async function getLogs(
   filters?: LogFilters
 ): Promise<{ logs: CorrelatedLogRecord[]; source: 'api' | 'demo' }> {
+  const settings = loadSettings();
+
+  if (settings.dataMode === 'live') {
+    try {
+      const params = new URLSearchParams();
+      if (filters?.level && filters.level !== 'ALL') params.set('level', filters.level);
+      if (filters?.service && filters.service !== 'all') params.set('service', filters.service);
+      if (filters?.search) params.set('search', filters.search);
+
+      const qs = params.toString();
+      const baseUrl = settings.collectorApiUrl || API_BASE_URL;
+      const url = `${baseUrl}/v1/logs${qs ? `?${qs}` : ''}`;
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 1500);
+      const res = await fetch(url, { cache: 'no-store', signal: controller.signal });
+      clearTimeout(timer);
+
+      if (!res.ok) {
+        throw new Error(`Logs API returned ${res.status}`);
+      }
+
+      const payload = await res.json();
+      const rawLogs: Array<LogEntry & { traceId?: string; traceStatus?: number }> = Array.isArray(
+        payload
+      )
+        ? payload
+        : Array.isArray(payload?.logs)
+          ? payload.logs
+          : [];
+
+      const normalized: CorrelatedLogRecord[] = rawLogs.map((l, idx) => ({
+        id: `${l.traceId || 'tr'}-${l.timestamp}-${idx}`,
+        traceId: l.traceId || 'unknown',
+        traceStatus: l.traceStatus ?? (l.level === 'ERROR' ? 504 : 200),
+        timestamp: l.timestamp,
+        level: l.level,
+        service: l.service,
+        message: l.message,
+        sortKeyMs: idx,
+      }));
+
+      return { logs: filterLogs(normalized, filters), source: 'api' };
+    } catch {
+      // Fall through to local correlated logs
+    }
+  }
+
+  const traces = getAllFallbackTraces();
+  const aggregated: CorrelatedLogRecord[] = [];
+
+  for (const trace of traces) {
+    (trace.logs || []).forEach((log, idx) => {
+      aggregated.push({
+        ...log,
+        id: `${trace.traceId}-${log.service}-${idx}`,
+        traceId: trace.traceId,
+        traceStatus: trace.status,
+        sortKeyMs: buildSortKeyMs(trace.timestamp, log.timestamp, idx),
+      });
+    });
+  }
+
+  aggregated.sort((a, b) => a.sortKeyMs - b.sortKeyMs);
+
+  return {
+    logs: filterLogs(aggregated, filters),
+    source: 'demo',
+  };
+}
+
+export async function testCollectorConnection(baseUrl: string): Promise<{
+  ok: boolean;
+  message: string;
+}> {
+  const cleanUrl = baseUrl.trim().replace(/\/$/, '');
+  if (!cleanUrl) {
+    return { ok: false, message: 'Enter a valid URL' };
+  }
+
   try {
-    const params = new URLSearchParams();
-    if (filters?.level && filters.level !== 'ALL') params.set('level', filters.level);
-    if (filters?.service && filters.service !== 'all') params.set('service', filters.service);
-    if (filters?.search) params.set('search', filters.search);
-
-    const qs = params.toString();
-    const url = `${API_BASE_URL}/v1/logs${qs ? `?${qs}` : ''}`;
-
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 1500);
-    const res = await fetch(url, { cache: 'no-store', signal: controller.signal });
+    const res = await fetch(`${cleanUrl}/v1/traces`, {
+      cache: 'no-store',
+      signal: controller.signal,
+    });
     clearTimeout(timer);
-
-    if (!res.ok) {
-      throw new Error(`Logs API returned ${res.status}`);
+    if (res.ok) {
+      return { ok: true, message: `Connected (HTTP ${res.status})` };
     }
-
-    const payload = await res.json();
-    const rawLogs: Array<LogEntry & { traceId?: string; traceStatus?: number }> = Array.isArray(
-      payload
-    )
-      ? payload
-      : Array.isArray(payload?.logs)
-        ? payload.logs
-        : [];
-
-    const normalized: CorrelatedLogRecord[] = rawLogs.map((l, idx) => ({
-      id: `${l.traceId || 'tr'}-${l.timestamp}-${idx}`,
-      traceId: l.traceId || 'unknown',
-      traceStatus: l.traceStatus ?? (l.level === 'ERROR' ? 504 : 200),
-      timestamp: l.timestamp,
-      level: l.level,
-      service: l.service,
-      message: l.message,
-      sortKeyMs: idx,
-    }));
-
-    return { logs: filterLogs(normalized, filters), source: 'api' };
+    return { ok: false, message: `Server returned HTTP ${res.status}` };
   } catch {
-    const traces = getAllFallbackTraces();
-    const aggregated: CorrelatedLogRecord[] = [];
+    return { ok: false, message: 'Unreachable (check URL / CORS)' };
+  }
+}
 
-    for (const trace of traces) {
-      (trace.logs || []).forEach((log, idx) => {
-        aggregated.push({
-          ...log,
-          id: `${trace.traceId}-${log.service}-${idx}`,
-          traceId: trace.traceId,
-          traceStatus: trace.status,
-          sortKeyMs: buildSortKeyMs(trace.timestamp, log.timestamp, idx),
-        });
-      });
-    }
+export function clearAllDemoData(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(LOCAL_TRACES_STORAGE_KEY);
+    window.localStorage.setItem(DEMO_CLEARED_STORAGE_KEY, 'true');
+  } catch {
+    // Ignore storage errors
+  }
+}
 
-    // Chronological order (oldest -> newest so terminal tail reads naturally)
-    aggregated.sort((a, b) => a.sortKeyMs - b.sortKeyMs);
+export function seedSampleTraffic(): number {
+  if (typeof window === 'undefined') return 0;
+  window.localStorage.removeItem(DEMO_CLEARED_STORAGE_KEY);
+
+  const now = Date.now();
+  const batch: TraceDetail[] = [
+    { simulateError: false, offsetMs: 45_000, invMs: 48, payMs: 118 },
+    { simulateError: false, offsetMs: 32_000, invMs: 53, payMs: 126 },
+    { simulateError: true, offsetMs: 18_000, invMs: 51, payMs: 1524 },
+    { simulateError: false, offsetMs: 8_000, invMs: 46, payMs: 112 },
+    { simulateError: true, offsetMs: 2_000, invMs: 58, payMs: 1542 },
+  ].map((item, idx) => {
+    const traceId = `tr_${Math.random().toString(16).slice(2, 14).padEnd(12, '0')}`;
+    const totalDurationMs = item.invMs + item.payMs + 14;
+    const status = item.simulateError ? 504 : 200;
+    const start = new Date(now - item.offsetMs);
 
     return {
-      logs: filterLogs(aggregated, filters),
-      source: 'demo',
+      traceId,
+      rootEndpoint: 'POST /checkout',
+      totalDurationMs,
+      status,
+      timestamp: start.toISOString(),
+      spans: [
+        {
+          spanId: `sp_seed_${idx}_1`,
+          parentSpanId: null,
+          service: 'order-service',
+          operation: 'POST /checkout',
+          startOffsetMs: 0,
+          durationMs: totalDurationMs,
+          status,
+          error: null,
+        },
+        {
+          spanId: `sp_seed_${idx}_2`,
+          parentSpanId: `sp_seed_${idx}_1`,
+          service: 'inventory-service',
+          operation: 'GET /check-stock',
+          startOffsetMs: 8,
+          durationMs: item.invMs,
+          status: 200,
+          error: null,
+        },
+        {
+          spanId: `sp_seed_${idx}_3`,
+          parentSpanId: `sp_seed_${idx}_1`,
+          service: 'payment-service',
+          operation: 'POST /charge-card',
+          startOffsetMs: 14 + item.invMs,
+          durationMs: item.payMs,
+          status,
+          error: item.simulateError
+            ? 'HTTP 504 Gateway Timeout: Stripe API did not respond within 1500ms'
+            : null,
+        },
+      ],
+      logs: [
+        {
+          timestamp: formatClockTime(start),
+          level: 'INFO',
+          service: 'order-service',
+          message: 'Checkout started',
+        },
+        {
+          timestamp: formatClockTime(new Date(start.getTime() + item.invMs + 8)),
+          level: 'INFO',
+          service: 'inventory-service',
+          message: 'Stock reserved',
+        },
+        ...(item.simulateError
+          ? [
+              {
+                timestamp: formatClockTime(new Date(start.getTime() + item.invMs + 22)),
+                level: 'WARN' as const,
+                service: 'payment-service',
+                message: 'Dispatching payment to external gateway Stripe',
+              },
+              {
+                timestamp: formatClockTime(new Date(start.getTime() + totalDurationMs)),
+                level: 'ERROR' as const,
+                service: 'payment-service',
+                message: 'Stripe API timed out after 1500ms',
+              },
+              {
+                timestamp: formatClockTime(new Date(start.getTime() + totalDurationMs + 3)),
+                level: 'ERROR' as const,
+                service: 'order-service',
+                message: 'Checkout failed',
+              },
+            ]
+          : [
+              {
+                timestamp: formatClockTime(new Date(start.getTime() + totalDurationMs)),
+                level: 'INFO' as const,
+                service: 'payment-service',
+                message: 'Payment successful',
+              },
+            ]),
+      ],
     };
+  });
+
+  for (const trace of batch) {
+    saveLocalTrace(trace);
   }
+  return batch.length;
+}
+
+export function exportAllDemoData(): string {
+  const traces = getAllFallbackTraces();
+  const payload = {
+    exportedAt: new Date().toISOString(),
+    settings: loadSettings(),
+    traceCount: traces.length,
+    traces,
+  };
+  return JSON.stringify(payload, null, 2);
 }

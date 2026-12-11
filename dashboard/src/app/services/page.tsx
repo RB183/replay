@@ -20,6 +20,12 @@ import {
   computeServicesTopology,
   type ServiceHealthMetric,
 } from '@/lib/services';
+import {
+  DEFAULT_SETTINGS,
+  loadSettings,
+  SETTINGS_CHANGED_EVENT,
+  type ReplaySettings,
+} from '@/lib/settings';
 
 const SERVICES_PREFS_KEY = 'project_replay_services_prefs_v1';
 
@@ -36,6 +42,14 @@ export default function ServicesPage() {
   const [sortKey, setSortKey] = useState<SortKey>('name');
   const [sortAsc, setSortAsc] = useState<boolean>(true);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [settings, setSettings] = useState<ReplaySettings>(DEFAULT_SETTINGS);
+
+  useEffect(() => {
+    const sync = () => setSettings(loadSettings());
+    sync();
+    window.addEventListener(SETTINGS_CHANGED_EVENT, sync);
+    return () => window.removeEventListener(SETTINGS_CHANGED_EVENT, sync);
+  }, []);
 
   useEffect(() => {
     try {
@@ -80,21 +94,27 @@ export default function ServicesPage() {
   }, [loadTopology]);
 
   useEffect(() => {
-    if (!liveMode) return;
+    if (!liveMode || settings.refreshIntervalSec === 0) return;
     const interval = setInterval(() => {
       loadTopology();
-    }, 5000);
+    }, settings.refreshIntervalSec * 1000);
     return () => clearInterval(interval);
-  }, [liveMode, loadTopology]);
+  }, [liveMode, settings.refreshIntervalSec, loadTopology]);
 
   const { services, edges } = useMemo(
     () =>
       computeServicesTopology(traces, {
         source: dataSource,
+        errorRateThresholdPct: settings.errorRateThresholdPct,
         nowMs,
       }),
-    [traces, dataSource, nowMs]
+    [traces, dataSource, settings.errorRateThresholdPct, nowMs]
   );
+
+  const liveLabel =
+    settings.refreshIntervalSec === 0
+      ? 'Paused'
+      : `Live ${settings.refreshIntervalSec}s`;
 
   const sortedServices = useMemo(() => {
     const copy = [...services];
@@ -204,8 +224,8 @@ export default function ServicesPage() {
               }`}
               title="Toggle 5-second auto-refresh"
             >
-              <Radio className={`h-3.5 w-3.5 ${liveMode ? 'animate-pulse' : ''}`} />
-              Live 5s
+              <Radio className={`h-3.5 w-3.5 ${liveMode && settings.refreshIntervalSec > 0 ? 'animate-pulse' : ''}`} />
+              {liveLabel}
             </button>
 
             <button
@@ -228,6 +248,7 @@ export default function ServicesPage() {
           <ServiceDependencyGraph
             services={services}
             edges={edges}
+            errorThresholdPct={settings.errorRateThresholdPct}
             onSelectService={handleNavigateToServiceTraces}
           />
         )}
@@ -299,7 +320,7 @@ export default function ServicesPage() {
                       </div>
                       <div
                         className={`mt-1 font-mono text-sm font-bold ${
-                          service.errorRatePct > 5
+                          service.errorRatePct > settings.errorRateThresholdPct
                             ? 'text-red-400'
                             : 'text-emerald-400'
                         }`}
@@ -419,7 +440,7 @@ export default function ServicesPage() {
                         <td className="whitespace-nowrap px-5 py-4 font-mono text-xs font-bold">
                           <span
                             className={
-                              service.errorRatePct > 5
+                              service.errorRatePct > settings.errorRateThresholdPct
                                 ? 'rounded border border-red-500/40 bg-red-500/15 px-2 py-0.5 text-red-300'
                                 : 'text-emerald-400'
                             }
