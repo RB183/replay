@@ -30,3 +30,13 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: #334669;
 }
+
+@keyframes dashFlow {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+
+.animate-dash-flow {
+  animation: dashFlow 0.9s linear infinite;
+}

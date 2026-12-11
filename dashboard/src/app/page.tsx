@@ -45,26 +45,38 @@ export default function TraceExplorerPage() {
 
   useEffect(() => {
     try {
+      const urlParams = new URLSearchParams(window.location.search);
+      const serviceParam = urlParams.get('service');
+      const searchParam = urlParams.get('search');
+
       const raw = window.sessionStorage.getItem(EXPLORER_PREFS_KEY);
-      if (!raw) return;
-      const parsed = JSON.parse(raw) as Partial<{
-        search: string;
-        statusFilter: 'all' | '200' | 'error';
-        serviceFilter: string;
-        minDuration: number;
-        liveMode: boolean;
-      }>;
-      if (typeof parsed.search === 'string') setSearch(parsed.search);
-      if (
-        parsed.statusFilter === 'all' ||
-        parsed.statusFilter === '200' ||
-        parsed.statusFilter === 'error'
-      ) {
-        setStatusFilter(parsed.statusFilter);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<{
+          search: string;
+          statusFilter: 'all' | '200' | 'error';
+          serviceFilter: string;
+          minDuration: number;
+          liveMode: boolean;
+        }>;
+        if (typeof parsed.search === 'string') setSearch(parsed.search);
+        if (
+          parsed.statusFilter === 'all' ||
+          parsed.statusFilter === '200' ||
+          parsed.statusFilter === 'error'
+        ) {
+          setStatusFilter(parsed.statusFilter);
+        }
+        if (typeof parsed.serviceFilter === 'string') setServiceFilter(parsed.serviceFilter);
+        if (typeof parsed.minDuration === 'number') setMinDuration(parsed.minDuration);
+        if (typeof parsed.liveMode === 'boolean') setLiveMode(parsed.liveMode);
       }
-      if (typeof parsed.serviceFilter === 'string') setServiceFilter(parsed.serviceFilter);
-      if (typeof parsed.minDuration === 'number') setMinDuration(parsed.minDuration);
-      if (typeof parsed.liveMode === 'boolean') setLiveMode(parsed.liveMode);
+
+      if (serviceParam) {
+        setServiceFilter(serviceParam);
+      }
+      if (searchParam) {
+        setSearch(searchParam);
+      }
     } catch {
       // Ignore storage errors
     }

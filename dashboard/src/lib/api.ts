@@ -113,6 +113,12 @@ export const MOCK_TRACES: TraceDetail[] = [
         message: 'Stock reserved',
       },
       {
+        timestamp: '14:32:03.502',
+        level: 'WARN',
+        service: 'payment-service',
+        message: 'Dispatching payment to external gateway Stripe',
+      },
+      {
         timestamp: '14:32:05.020',
         level: 'ERROR',
         service: 'payment-service',
@@ -577,6 +583,12 @@ export async function triggerDemoCheckout(simulateError: boolean): Promise<{
       ...(status >= 400
         ? [
             {
+              timestamp: formatClockTime(new Date(t2.getTime() + 18)),
+              level: 'WARN' as const,
+              service: 'payment-service',
+              message: 'Dispatching payment to external gateway Stripe',
+            },
+            {
               timestamp: formatClockTime(t3),
               level: 'ERROR' as const,
               service: 'payment-service',
@@ -625,4 +637,122 @@ export async function checkServicesHealth(): Promise<ServiceHealth[]> {
       }
     })
   );
+}
+
+export interface CorrelatedLogRecord extends LogEntry {
+  id: string;
+  traceId: string;
+  traceStatus: number;
+  sortKeyMs: number;
+}
+
+export interface LogFilters {
+  search?: string;
+  level?: 'ALL' | 'INFO' | 'WARN' | 'ERROR';
+  service?: string;
+}
+
+function buildSortKeyMs(traceIso: string, logClockTime: string, index: number): number {
+  const baseMs = Date.parse(traceIso);
+  if (Number.isNaN(baseMs)) return index;
+  // Offset slightly by index within the same trace so intra-trace order is always preserved
+  return baseMs + index;
+}
+
+export function filterLogs(
+  logs: CorrelatedLogRecord[],
+  filters?: LogFilters
+): CorrelatedLogRecord[] {
+  if (!filters) return logs;
+  return logs.filter((entry) => {
+    if (filters.level && filters.level !== 'ALL' && entry.level !== filters.level) {
+      return false;
+    }
+    if (filters.service && filters.service !== 'all' && entry.service !== filters.service) {
+      return false;
+    }
+    if (filters.search) {
+      const q = filters.search.trim().toLowerCase();
+      if (
+        !entry.message.toLowerCase().includes(q) &&
+        !entry.traceId.toLowerCase().includes(q) &&
+        !entry.service.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+    }
+    return true;
+  });
+}
+
+/**
+ * Fetches logs from the backend PostgreSQL logs API (`GET /v1/logs`) when live,
+ * and falls back to aggregating correlated logs from the existing trace/span store.
+ */
+export async function getLogs(
+  filters?: LogFilters
+): Promise<{ logs: CorrelatedLogRecord[]; source: 'api' | 'demo' }> {
+  try {
+    const params = new URLSearchParams();
+    if (filters?.level && filters.level !== 'ALL') params.set('level', filters.level);
+    if (filters?.service && filters.service !== 'all') params.set('service', filters.service);
+    if (filters?.search) params.set('search', filters.search);
+
+    const qs = params.toString();
+    const url = `${API_BASE_URL}/v1/logs${qs ? `?${qs}` : ''}`;
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 1500);
+    const res = await fetch(url, { cache: 'no-store', signal: controller.signal });
+    clearTimeout(timer);
+
+    if (!res.ok) {
+      throw new Error(`Logs API returned ${res.status}`);
+    }
+
+    const payload = await res.json();
+    const rawLogs: Array<LogEntry & { traceId?: string; traceStatus?: number }> = Array.isArray(
+      payload
+    )
+      ? payload
+      : Array.isArray(payload?.logs)
+        ? payload.logs
+        : [];
+
+    const normalized: CorrelatedLogRecord[] = rawLogs.map((l, idx) => ({
+      id: `${l.traceId || 'tr'}-${l.timestamp}-${idx}`,
+      traceId: l.traceId || 'unknown',
+      traceStatus: l.traceStatus ?? (l.level === 'ERROR' ? 504 : 200),
+      timestamp: l.timestamp,
+      level: l.level,
+      service: l.service,
+      message: l.message,
+      sortKeyMs: idx,
+    }));
+
+    return { logs: filterLogs(normalized, filters), source: 'api' };
+  } catch {
+    const traces = getAllFallbackTraces();
+    const aggregated: CorrelatedLogRecord[] = [];
+
+    for (const trace of traces) {
+      (trace.logs || []).forEach((log, idx) => {
+        aggregated.push({
+          ...log,
+          id: `${trace.traceId}-${log.service}-${idx}`,
+          traceId: trace.traceId,
+          traceStatus: trace.status,
+          sortKeyMs: buildSortKeyMs(trace.timestamp, log.timestamp, idx),
+        });
+      });
+    }
+
+    // Chronological order (oldest -> newest so terminal tail reads naturally)
+    aggregated.sort((a, b) => a.sortKeyMs - b.sortKeyMs);
+
+    return {
+      logs: filterLogs(aggregated, filters),
+      source: 'demo',
+    };
+  }
 }

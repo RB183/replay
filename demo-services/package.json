@@ -6,5 +6,8 @@
   "scripts": {
     "install:all": "npm --prefix order-service install && npm --prefix inventory-service install && npm --prefix payment-service install",
     "build:all": "npm --prefix order-service run build && npm --prefix inventory-service run build && npm --prefix payment-service run build"
+  },
+  "dependencies": {
+    "all": "^0.0.0"
   }
 }
