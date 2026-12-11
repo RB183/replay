@@ -21,6 +21,7 @@ import type { RedMetricBucket, TimeRangeOption } from '@/lib/metrics';
 interface MetricsChartsProps {
   series: RedMetricBucket[];
   timeRange: TimeRangeOption;
+  errorThresholdPct?: number;
 }
 
 interface ChartTooltipProps {
@@ -113,7 +114,11 @@ function LatencyTooltip({
   );
 }
 
-function ErrorRateTooltip({ active, payload }: ChartTooltipProps) {
+function ErrorRateTooltip({
+  active,
+  payload,
+  errorThresholdPct = 5,
+}: ChartTooltipProps & { errorThresholdPct?: number }) {
   if (!active || !payload || payload.length === 0) return null;
   const point = payload[0].payload;
 
@@ -126,7 +131,7 @@ function ErrorRateTooltip({ active, payload }: ChartTooltipProps) {
         <span className="text-slate-400">Error Rate</span>
         <span
           className={`font-mono font-bold ${
-            point.errorRatePct > 5 ? 'text-red-400' : 'text-emerald-400'
+            point.errorRatePct > errorThresholdPct ? 'text-red-400' : 'text-emerald-400'
           }`}
         >
           {point.errorRatePct.toFixed(1)}%
@@ -152,7 +157,11 @@ function ErrorRateTooltip({ active, payload }: ChartTooltipProps) {
   );
 }
 
-export function MetricsCharts({ series, timeRange }: MetricsChartsProps) {
+export function MetricsCharts({
+  series,
+  timeRange,
+  errorThresholdPct = 5,
+}: MetricsChartsProps) {
   const [visibleLines, setVisibleLines] = useState({
     p50: true,
     p95: true,
@@ -393,7 +402,7 @@ export function MetricsCharts({ series, timeRange }: MetricsChartsProps) {
             </span>
             <span className="flex items-center gap-1.5 text-amber-300">
               <span className="h-0.5 w-4 border-t-2 border-dashed border-amber-400" />
-              5% SLA Threshold
+              {errorThresholdPct}% SLA Threshold
             </span>
           </div>
         </div>
@@ -430,13 +439,13 @@ export function MetricsCharts({ series, timeRange }: MetricsChartsProps) {
                 axisLine={false}
                 unit="%"
               />
-              <Tooltip content={<ErrorRateTooltip />} />
+              <Tooltip content={<ErrorRateTooltip errorThresholdPct={errorThresholdPct} />} />
               <ReferenceLine
-                y={5}
+                y={errorThresholdPct}
                 stroke="#f59e0b"
                 strokeDasharray="4 4"
                 label={{
-                  value: '5% SLA Alert',
+                  value: `${errorThresholdPct}% SLA Alert`,
                   position: 'insideTopRight',
                   fill: '#fbbf24',
                   fontSize: 11,

@@ -42,7 +42,11 @@ export function AppShell({
   const router = useRouter();
   const pathname = usePathname();
   const isMetricsActive = pathname?.startsWith('/metrics') ?? false;
-  const isExplorerActive = !isMetricsActive;
+  const isServicesActive = pathname?.startsWith('/services') ?? false;
+  const isLogsActive = pathname?.startsWith('/logs') ?? false;
+  const isSettingsActive = pathname?.startsWith('/settings') ?? false;
+  const isExplorerActive =
+    !isMetricsActive && !isServicesActive && !isLogsActive && !isSettingsActive;
   const [localSearch, setLocalSearch] = useState(searchQuery);
   const [services, setServices] = useState<ServiceHealth[]>([]);
   const [triggeringMode, setTriggeringMode] = useState<'normal' | 'crash' | null>(
@@ -237,23 +241,47 @@ export function AppShell({
             </span>
           </Link>
 
-          {[
-            { label: 'Services', icon: Server },
-            { label: 'Logs', icon: FileText },
-            { label: 'Settings', icon: Settings },
-          ].map(({ label, icon: Icon }) => (
-            <div
-              key={label}
-              title={`${label} (Coming Soon)`}
-              className="flex w-16 cursor-not-allowed flex-col items-center gap-1 rounded-xl px-1 py-2.5 text-center text-slate-500 opacity-60"
-            >
-              <Icon className="h-5 w-5" />
-              <span className="text-[10px] font-medium leading-tight">{label}</span>
-              <span className="rounded bg-slate-800 px-1 text-[8px] uppercase tracking-wider text-slate-400">
-                Soon
-              </span>
-            </div>
-          ))}
+          <Link
+            href="/services"
+            className={`flex w-16 flex-col items-center gap-1 rounded-xl px-1 py-2.5 text-center transition-colors ${
+              isServicesActive
+                ? 'border border-blue-500/40 bg-blue-600/20 text-blue-300'
+                : 'text-slate-400 hover:bg-[#131d31] hover:text-slate-200'
+            }`}
+          >
+            <Server className="h-5 w-5" />
+            <span className="text-[10px] font-semibold leading-tight">
+              Services
+            </span>
+          </Link>
+
+          <Link
+            href="/logs"
+            className={`flex w-16 flex-col items-center gap-1 rounded-xl px-1 py-2.5 text-center transition-colors ${
+              isLogsActive
+                ? 'border border-blue-500/40 bg-blue-600/20 text-blue-300'
+                : 'text-slate-400 hover:bg-[#131d31] hover:text-slate-200'
+            }`}
+          >
+            <FileText className="h-5 w-5" />
+            <span className="text-[10px] font-semibold leading-tight">
+              Logs
+            </span>
+          </Link>
+
+          <Link
+            href="/settings"
+            className={`flex w-16 flex-col items-center gap-1 rounded-xl px-1 py-2.5 text-center transition-colors ${
+              isSettingsActive
+                ? 'border border-blue-500/40 bg-blue-600/20 text-blue-300'
+                : 'text-slate-400 hover:bg-[#131d31] hover:text-slate-200'
+            }`}
+          >
+            <Settings className="h-5 w-5" />
+            <span className="text-[10px] font-semibold leading-tight">
+              Settings
+            </span>
+          </Link>
         </aside>
 
         {/* Main Content */}
@@ -281,6 +309,39 @@ export function AppShell({
             >
               <BarChart3 className="h-3.5 w-3.5" />
               Metrics
+            </Link>
+            <Link
+              href="/services"
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${
+                isServicesActive
+                  ? 'border border-blue-500/40 bg-blue-600/20 text-blue-300'
+                  : 'border border-[#233048] bg-[#111827] text-slate-400'
+              }`}
+            >
+              <Server className="h-3.5 w-3.5" />
+              Services
+            </Link>
+            <Link
+              href="/logs"
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${
+                isLogsActive
+                  ? 'border border-blue-500/40 bg-blue-600/20 text-blue-300'
+                  : 'border border-[#233048] bg-[#111827] text-slate-400'
+              }`}
+            >
+              <FileText className="h-3.5 w-3.5" />
+              Logs
+            </Link>
+            <Link
+              href="/settings"
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${
+                isSettingsActive
+                  ? 'border border-blue-500/40 bg-blue-600/20 text-blue-300'
+                  : 'border border-[#233048] bg-[#111827] text-slate-400'
+              }`}
+            >
+              <Settings className="h-3.5 w-3.5" />
+              Settings
             </Link>
           </div>
           {children}
