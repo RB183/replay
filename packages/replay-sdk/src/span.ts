@@ -1,5 +1,5 @@
 import type { Request, Response } from 'express';
-import { transport } from './transport';
+import { transport } from './transport.js';
 
 export interface SpanTrackingOptions {
   traceId: string;
@@ -13,12 +13,8 @@ export interface ActiveSpanController {
 }
 
 function resolveOperation(req: Request): string {
-  const routePath =
-    typeof req.route?.path === 'string'
-      ? `${req.baseUrl || ''}${req.route.path}`
-      : (req.originalUrl || req.url || '/').split('?')[0];
-
-  return `${req.method.toUpperCase()} ${routePath || '/'}`;
+  const pathPart = `${req.baseUrl || ''}${req.path || '/'}` || '/';
+  return `${req.method.toUpperCase()} ${pathPart}`;
 }
 
 export function attachSpanTracker(
@@ -27,7 +23,7 @@ export function attachSpanTracker(
   options: SpanTrackingOptions
 ): ActiveSpanController {
   const startTime = Date.now();
-  const startHr = process.hrtime.bigint();
+  const startPerf = performance.now();
   let capturedError: string | null = null;
   let recorded = false;
 
@@ -37,8 +33,7 @@ export function attachSpanTracker(
     }
     recorded = true;
 
-    const elapsedNs = process.hrtime.bigint() - startHr;
-    const durationMs = Math.max(0, Math.round(Number(elapsedNs) / 1_000_000));
+    const durationMs = Math.max(0, Math.round(performance.now() - startPerf));
     const status = aborted && !res.headersSent ? 499 : res.statusCode;
 
     transport.addSpan({

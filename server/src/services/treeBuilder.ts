@@ -10,7 +10,7 @@ export interface SpanRecord {
   error: string | null;
 }
 
-export interface WaterfallSpan {
+export interface FlatSpan {
   spanId: string;
   parentSpanId: string | null;
   service: string;
@@ -21,25 +21,26 @@ export interface WaterfallSpan {
   error: string | null;
 }
 
-export interface SpanNode extends WaterfallSpan {
+export interface SpanNode extends FlatSpan {
   children: SpanNode[];
 }
 
 export interface SpanTreeResult {
   roots: SpanNode[];
-  orderedSpans: WaterfallSpan[];
+  flatSpans: FlatSpan[];
 }
 
 /**
- * Reconstructs parent-child span hierarchy in O(N) time using Map<spanId, SpanNode>
- * and computes startOffsetMs relative to the root trace start timestamp.
+ * Reconstructs parent-child span hierarchy in O(N) time using Map<spanId, SpanNode>,
+ * computes clamped startOffsetMs relative to trace.startedAt, and produces both
+ * the nested tree (roots) and a cycle-safe DFS flat timeline array (flatSpans).
  */
 export function buildSpanTree(
   spans: SpanRecord[],
   traceStartedAt: bigint
 ): SpanTreeResult {
   if (spans.length === 0) {
-    return { roots: [], orderedSpans: [] };
+    return { roots: [], flatSpans: [] };
   }
 
   const nodeMap = new Map<string, SpanNode>();
@@ -78,8 +79,8 @@ export function buildSpanTree(
     roots.push(node);
   }
 
-  // Pass 3: Iterative DFS pre-order traversal in O(N) with cycle protection.
-  const orderedSpans: WaterfallSpan[] = [];
+  // Pass 3: Iterative DFS pre-order traversal in O(N) with cycle protection for flat timeline.
+  const flatSpans: FlatSpan[] = [];
   const visited = new Set<string>();
 
   const traverse = (startNodes: SpanNode[]): void => {
@@ -95,7 +96,7 @@ export function buildSpanTree(
       }
       visited.add(current.spanId);
 
-      orderedSpans.push({
+      flatSpans.push({
         spanId: current.spanId,
         parentSpanId: current.parentSpanId,
         service: current.service,
@@ -117,7 +118,6 @@ export function buildSpanTree(
 
   traverse(roots);
 
-  // Handle any disconnected cyclic components if malformed spans formed an isolated cycle.
   if (visited.size < nodeMap.size) {
     const remaining: SpanNode[] = [];
     for (const node of nodeMap.values()) {
@@ -128,5 +128,5 @@ export function buildSpanTree(
     traverse(remaining);
   }
 
-  return { roots, orderedSpans };
+  return { roots, flatSpans };
 }

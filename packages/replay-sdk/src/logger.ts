@@ -1,6 +1,6 @@
-import { formatErrorValue, getTraceId, recordContextError } from './context';
-import { getRuntimeConfig } from './propagator';
-import { type LogLevel, transport } from './transport';
+import { formatErrorValue, getTraceId, recordContextError } from './context.js';
+import { getRuntimeConfig } from './propagator.js';
+import { type LogLevel, transport } from './transport.js';
 
 function formatMessage(message: string, extra?: unknown): string {
   if (extra === undefined) {

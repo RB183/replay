@@ -3,8 +3,9 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 model Trace {
@@ -38,12 +39,12 @@ model Span {
 }
 
 model Log {
-  id        Int      @id @default(autoincrement())
+  id        Int    @id @default(autoincrement())
   traceId   String
   service   String
   level     String
   message   String
-  timestamp DateTime
+  timestamp String
 
   trace Trace @relation(fields: [traceId], references: [id], onDelete: Cascade)
 

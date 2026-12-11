@@ -5,9 +5,9 @@ import {
   getTraceContext,
   recordContextError,
   runWithTraceContext,
-} from './context';
-import { attachSpanTracker } from './span';
-import { transport } from './transport';
+} from './context.js';
+import { attachSpanTracker } from './span.js';
+import { transport } from './transport.js';
 
 export const TRACE_ID_HEADER = 'x-trace-id';
 export const PARENT_SPAN_ID_HEADER = 'x-parent-span-id';
@@ -29,6 +29,8 @@ declare global {
 export interface SdkRuntimeConfig {
   serviceName: string;
   collectorUrl: string;
+  flushIntervalMs: number;
+  timeoutMs: number;
   sampleRate: number;
   consoleOutput: boolean;
 }

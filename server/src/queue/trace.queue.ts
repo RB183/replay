@@ -22,6 +22,7 @@ export interface LogPayload {
 }
 
 export interface TelemetryBatchPayload {
+  serviceName?: string;
   spans: SpanPayload[];
   logs: LogPayload[];
 }

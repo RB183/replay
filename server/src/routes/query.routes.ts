@@ -5,9 +5,12 @@ import { buildSpanTree } from '../services/treeBuilder';
 
 export const queryRouter = Router();
 
-function formatLogTime(date: Date): string {
-  // Formats UTC time as HH:mm:ss.SSS (e.g. "14:32:03.412")
-  return date.toISOString().slice(11, 23);
+function formatLogTime(timestamp: string): string {
+  const parsed = new Date(timestamp);
+  if (!Number.isNaN(parsed.getTime())) {
+    return parsed.toISOString().slice(11, 23);
+  }
+  return timestamp;
 }
 
 queryRouter.get('/v1/traces', async (req: Request, res: Response) => {
@@ -113,7 +116,7 @@ queryRouter.get('/v1/traces', async (req: Request, res: Response) => {
     });
 
     const formatted = traces.map((trace) => {
-      const { orderedSpans } = buildSpanTree(trace.spans, trace.startedAt);
+      const { roots } = buildSpanTree(trace.spans, trace.startedAt);
       return {
         traceId: trace.id,
         rootEndpoint: trace.rootEndpoint,
@@ -122,7 +125,7 @@ queryRouter.get('/v1/traces', async (req: Request, res: Response) => {
         timestamp: new Date(Number(trace.startedAt)).toISOString(),
         services: Array.from(new Set(trace.spans.map((s) => s.service))),
         spanCount: trace._count.spans,
-        spans: orderedSpans,
+        spans: roots,
         logs: trace.logs.map((log) => ({
           timestamp: formatLogTime(log.timestamp),
           level: log.level,
@@ -169,7 +172,7 @@ queryRouter.get('/v1/traces/:id', async (req: Request, res: Response) => {
       return;
     }
 
-    const { orderedSpans } = buildSpanTree(trace.spans, trace.startedAt);
+    const { roots, flatSpans } = buildSpanTree(trace.spans, trace.startedAt);
 
     res.json({
       traceId: trace.id,
@@ -177,7 +180,8 @@ queryRouter.get('/v1/traces/:id', async (req: Request, res: Response) => {
       totalDurationMs: trace.totalDurationMs,
       status: trace.status,
       timestamp: new Date(Number(trace.startedAt)).toISOString(),
-      spans: orderedSpans,
+      spans: roots,
+      flatSpans,
       logs: trace.logs.map((log) => ({
         timestamp: formatLogTime(log.timestamp),
         level: log.level,

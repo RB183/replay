@@ -54,6 +54,10 @@ const spanInputSchema = z
 const timestampSchema = z
   .union([z.string().min(1), z.number().int().nonnegative()])
   .transform((val) => {
+    if (typeof val === 'string' && /^\d{2}:\d{2}:\d{2}(\.\d{1,3})?$/.test(val.trim())) {
+      const todayPrefix = new Date().toISOString().slice(0, 11);
+      return `${todayPrefix}${val.trim()}Z`;
+    }
     const date = typeof val === 'number' ? new Date(val) : new Date(val);
     if (Number.isNaN(date.getTime())) {
       throw new Error('Invalid log timestamp');
@@ -74,6 +78,7 @@ const logSchema = z.object({
 
 const telemetryBatchSchema = z
   .object({
+    serviceName: z.string().min(1).optional(),
     spans: z.array(spanInputSchema).default([]),
     logs: z.array(logSchema).default([]),
   })
@@ -97,9 +102,7 @@ ingestRouter.post('/v1/traces', async (req: Request, res: Response) => {
   try {
     await enqueueTelemetryBatch(parsed.data);
     res.status(202).json({
-      status: 'accepted',
-      queuedSpans: parsed.data.spans.length,
-      queuedLogs: parsed.data.logs.length,
+      status: 'queued',
     });
   } catch (err) {
     console.error('[IngestRoute] Failed to enqueue telemetry batch:', err);

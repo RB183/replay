@@ -1,4 +1,9 @@
-import 'dotenv/config';
+import path from 'node:path';
+import dotenv from 'dotenv';
+
+dotenv.config();
+dotenv.config({ path: path.resolve(__dirname, '../../.env') });
+
 import cors from 'cors';
 import express from 'express';
 import { prisma } from './config/db';

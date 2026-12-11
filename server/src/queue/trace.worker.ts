@@ -1,7 +1,11 @@
 import { Worker, type Job } from 'bullmq';
 import { prisma } from '../config/db';
 import { createRedisConnection } from '../config/redis';
-import { TRACE_QUEUE_NAME, type SpanPayload, type TelemetryBatchPayload } from './trace.queue';
+import {
+  TRACE_QUEUE_NAME,
+  type SpanPayload,
+  type TelemetryBatchPayload,
+} from './trace.queue';
 
 interface PlaceholderTraceSeed {
   id: string;
@@ -11,7 +15,9 @@ interface PlaceholderTraceSeed {
   startedAt: bigint;
 }
 
-function buildPlaceholderTraces(payload: TelemetryBatchPayload): PlaceholderTraceSeed[] {
+function buildPlaceholderTraces(
+  payload: TelemetryBatchPayload
+): PlaceholderTraceSeed[] {
   const seeds = new Map<string, PlaceholderTraceSeed>();
 
   for (const span of payload.spans) {
@@ -28,7 +34,9 @@ function buildPlaceholderTraces(payload: TelemetryBatchPayload): PlaceholderTrac
         status:
           span.parentSpanId === null
             ? span.status
-            : existing?.status ?? span.status,
+            : existing && existing.status >= 500
+              ? existing.status
+              : span.status,
         totalDurationMs:
           span.parentSpanId === null
             ? span.durationMs
@@ -45,7 +53,8 @@ function buildPlaceholderTraces(payload: TelemetryBatchPayload): PlaceholderTrac
 
   for (const log of payload.logs) {
     if (!seeds.has(log.traceId)) {
-      const logTimeMs = BigInt(Date.parse(log.timestamp) || Date.now());
+      const parsedMs = Date.parse(log.timestamp);
+      const logTimeMs = BigInt(Number.isNaN(parsedMs) ? Date.now() : parsedMs);
       seeds.set(log.traceId, {
         id: log.traceId,
         rootEndpoint: `${log.service} (pending)`,
@@ -59,7 +68,9 @@ function buildPlaceholderTraces(payload: TelemetryBatchPayload): PlaceholderTrac
   return Array.from(seeds.values());
 }
 
-export async function processTelemetryBatch(payload: TelemetryBatchPayload): Promise<void> {
+export async function processTelemetryBatch(
+  payload: TelemetryBatchPayload
+): Promise<void> {
   const { spans, logs } = payload;
 
   if (spans.length === 0 && logs.length === 0) {
@@ -67,7 +78,20 @@ export async function processTelemetryBatch(payload: TelemetryBatchPayload): Pro
   }
 
   const placeholderTraces = buildPlaceholderTraces(payload);
-  const rootSpans: SpanPayload[] = spans.filter((span) => span.parentSpanId === null);
+  const rootSpans: SpanPayload[] = spans.filter(
+    (span) => span.parentSpanId === null
+  );
+
+  // Track highest-severity (>= 500) child span status per traceId for escalation.
+  const childFailures = new Map<string, number>();
+  for (const span of spans) {
+    if (span.parentSpanId !== null && span.status >= 500) {
+      const existing = childFailures.get(span.traceId);
+      if (existing === undefined || span.status > existing) {
+        childFailures.set(span.traceId, span.status);
+      }
+    }
+  }
 
   await prisma.$transaction(async (tx) => {
     // Ensure parent Trace rows exist before bulk-inserting child spans/logs (handles out-of-order arrival).
@@ -78,22 +102,47 @@ export async function processTelemetryBatch(payload: TelemetryBatchPayload): Pro
       });
     }
 
-    // Roll up authoritative root span metrics whenever a root span arrives.
+    // Roll up authoritative root span metadata whenever a root span arrives.
     for (const rootSpan of rootSpans) {
+      const existingTrace = await tx.trace.findUnique({
+        where: { id: rootSpan.traceId },
+        select: { status: true },
+      });
+
+      const resolvedStatus =
+        rootSpan.status >= 500
+          ? rootSpan.status
+          : existingTrace && existingTrace.status >= 500
+            ? existingTrace.status
+            : rootSpan.status;
+
       await tx.trace.upsert({
         where: { id: rootSpan.traceId },
         create: {
           id: rootSpan.traceId,
           rootEndpoint: rootSpan.operation,
-          status: rootSpan.status,
+          status: resolvedStatus,
           totalDurationMs: rootSpan.durationMs,
           startedAt: BigInt(rootSpan.startTime),
         },
         update: {
           rootEndpoint: rootSpan.operation,
-          status: rootSpan.status,
+          status: resolvedStatus,
           totalDurationMs: rootSpan.durationMs,
           startedAt: BigInt(rootSpan.startTime),
+        },
+      });
+    }
+
+    // Escalate parent Trace.status when a child span arrives with status >= 500 and trace has not already failed.
+    for (const [traceId, errorStatus] of childFailures.entries()) {
+      await tx.trace.updateMany({
+        where: {
+          id: traceId,
+          status: { lt: 500 },
+        },
+        data: {
+          status: errorStatus,
         },
       });
     }
@@ -122,7 +171,7 @@ export async function processTelemetryBatch(payload: TelemetryBatchPayload): Pro
           service: log.service,
           level: log.level,
           message: log.message,
-          timestamp: new Date(log.timestamp),
+          timestamp: log.timestamp,
         })),
       });
     }

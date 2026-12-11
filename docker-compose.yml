@@ -1,22 +1,4 @@
 services:
-  postgres:
-    image: postgres:16-alpine
-    container_name: replay-postgres
-    restart: unless-stopped
-    ports:
-      - "5432:5432"
-    environment:
-      POSTGRES_USER: ${POSTGRES_USER:-replay}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-replay_password}
-      POSTGRES_DB: ${POSTGRES_DB:-project_replay}
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-replay} -d ${POSTGRES_DB:-project_replay}"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
   redis:
     image: redis:7-alpine
     container_name: replay-redis
@@ -43,16 +25,35 @@ services:
     environment:
       NODE_ENV: production
       PORT: 4000
-      DATABASE_URL: postgresql://${POSTGRES_USER:-replay}:${POSTGRES_PASSWORD:-replay_password}@postgres:5432/${POSTGRES_DB:-project_replay}?schema=public
+      DATABASE_URL: ${DATABASE_URL}
+      DIRECT_URL: ${DIRECT_URL}
       REDIS_HOST: redis
       REDIS_PORT: 6379
       REDIS_URL: redis://redis:6379
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
     depends_on:
-      postgres:
-        condition: service_healthy
       redis:
         condition: service_healthy
+
+  # Optional local Postgres fallback (run with: docker compose --profile local-db up -d)
+  postgres:
+    image: postgres:16-alpine
+    container_name: replay-postgres
+    profiles: ["local-db"]
+    restart: unless-stopped
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-replay}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-replay_password}
+      POSTGRES_DB: ${POSTGRES_DB:-project_replay}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-replay} -d ${POSTGRES_DB:-project_replay}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
 volumes:
   postgres_data:

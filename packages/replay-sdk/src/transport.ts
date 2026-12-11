@@ -20,18 +20,37 @@ export interface TelemetryLog {
   timestamp: string;
 }
 
-const FLUSH_INTERVAL_MS = 2000;
+export interface TransportConfig {
+  serviceName: string;
+  collectorUrl: string;
+  flushIntervalMs?: number;
+  timeoutMs?: number;
+}
+
+const DEFAULT_FLUSH_INTERVAL_MS = 2000;
+const DEFAULT_TIMEOUT_MS = 500;
 const MAX_BATCH_SIZE = 50;
-const REQUEST_TIMEOUT_MS = 500;
 
 class TelemetryTransport {
   private spanBuffer: TelemetrySpan[] = [];
   private logBuffer: TelemetryLog[] = [];
+  private serviceName = 'unknown-service';
   private collectorEndpoint = 'http://localhost:4000/v1/traces';
+  private flushIntervalMs = DEFAULT_FLUSH_INTERVAL_MS;
+  private timeoutMs = DEFAULT_TIMEOUT_MS;
   private timer: ReturnType<typeof setInterval> | null = null;
 
-  public configure(collectorUrl: string): void {
-    this.collectorEndpoint = this.normalizeEndpoint(collectorUrl);
+  public configure(config: TransportConfig): void {
+    this.serviceName = config.serviceName;
+    this.collectorEndpoint = this.normalizeEndpoint(config.collectorUrl);
+    this.flushIntervalMs =
+      config.flushIntervalMs && config.flushIntervalMs > 0
+        ? config.flushIntervalMs
+        : DEFAULT_FLUSH_INTERVAL_MS;
+    this.timeoutMs =
+      config.timeoutMs && config.timeoutMs > 0
+        ? config.timeoutMs
+        : DEFAULT_TIMEOUT_MS;
     this.startTimer();
   }
 
@@ -73,16 +92,19 @@ class TelemetryTransport {
           'Content-Type': 'application/json',
           'x-replay-internal': 'true',
         },
-        body: JSON.stringify({ spans, logs }),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        body: JSON.stringify({
+          serviceName: this.serviceName,
+          spans,
+          logs,
+        }),
+        signal: AbortSignal.timeout(this.timeoutMs),
       });
 
-      // Consume/cancel response body so underlying sockets can be reused cleanly.
       if (response.body) {
         await response.body.cancel().catch(() => undefined);
       }
     } catch {
-      // Fail-safe: never throw or block host service when collector is slow or unreachable.
+      // Fail-safe: silently drop network/timeout errors so host app never slows down or crashes.
     }
   }
 
@@ -105,7 +127,7 @@ class TelemetryTransport {
 
     this.timer = setInterval(() => {
       void this.flush();
-    }, FLUSH_INTERVAL_MS);
+    }, this.flushIntervalMs);
 
     // Prevent the background flusher interval from keeping the Node.js event loop alive on exit.
     this.timer.unref();
