@@ -29,12 +29,26 @@ const ERROR_BODY = JSON.stringify({
 });
 
 // 80% healthy checkouts (200 OK), 20% simulated Stripe timeouts (504)
+let requestIndex = 0;
+
 const MIXED_REQUESTS = [
-  { method: 'POST', path: '/checkout', headers: CHECKOUT_HEADERS, body: HEALTHY_BODY },
-  { method: 'POST', path: '/checkout', headers: CHECKOUT_HEADERS, body: HEALTHY_BODY },
-  { method: 'POST', path: '/checkout', headers: CHECKOUT_HEADERS, body: HEALTHY_BODY },
-  { method: 'POST', path: '/checkout', headers: CHECKOUT_HEADERS, body: HEALTHY_BODY },
-  { method: 'POST', path: '/checkout', headers: CHECKOUT_HEADERS, body: ERROR_BODY },
+  {
+    method: 'POST',
+    path: '/checkout',
+    headers: CHECKOUT_HEADERS,
+    setupRequest(req) {
+      const isError = requestIndex % 5 === 4;
+      requestIndex += 1;
+      const body = isError ? ERROR_BODY : HEALTHY_BODY;
+      req.body = body;
+      req.headers = {
+        ...req.headers,
+        'content-type': 'application/json',
+        'content-length': String(Buffer.byteLength(body)),
+      };
+      return req;
+    },
+  },
 ];
 
 function runLoadTest() {
